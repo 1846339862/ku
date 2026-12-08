@@ -1,0 +1,39 @@
+name: Keep Repo Active
+
+# GitHub 会在仓库 60 天没有任何提交后自动禁用所有定时任务
+# （包括 Keep Demo Awake）。这个工作流每月 1 号提交一次时间戳文件，
+# 制造仓库活动，从而保证两个 scheduled workflow 永远不会被自动禁用。
+# 它本身也是定时任务，但因为自己每月产生提交，所以形成自持闭环。
+# 副作用：Streamlit Cloud 会在每次推送后重新部署应用（演示账号数据每次自动重建，无影响）。
+
+on:
+  schedule:
+    - cron: "0 0 1 * *" # 每月 1 号 UTC 00:00 执行一次
+  workflow_dispatch:    # 允许手动立即触发
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keep-repo-active
+  cancel-in-progress: true
+
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update activity marker
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/last-activity.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/last-activity.txt
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: keep repository active"
+            git push
+            echo "已提交活动标记，仓库活跃度已刷新"
+          else
+            echo "内容无变化，跳过提交"
+          fi
